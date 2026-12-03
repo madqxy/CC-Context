@@ -1,0 +1,43 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: privacy · typecheck · unit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # The publish gate: no machine paths, addresses or credentials in the tree.
+      - run: npm run privacy
+      # Borrows the engine's compiler options when they exist, otherwise a
+      # fallback config with a stub for "claude-code" (see scripts/typecheck.mjs).
+      - run: npm run typecheck
+      - run: npm test
+
+  engine:
+    name: engine (claude plugin test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # The suite runs the real engine's element table, key handling and event
+      # chain. It needs no sign-in: verified with an empty CLAUDE_CONFIG_DIR.
+      - run: npm install -g @anthropic-ai/claude-code@2
+      - run: claude --version
+      - run: claude plugin test .
