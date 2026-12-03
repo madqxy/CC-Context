@@ -52,7 +52,18 @@ test('...', async ($, on) => {
 
 ### 2. 系统提示词能否抓到
 
-`prompt.section` 仍然保留，但它只服务于**估算兜底**路径（没有 breakdown 时）。有 breakdown 时，"系统提示词"就是宿主给的一个分类，不需要抓事件。
+**结论：标准安装上拿不到（2.1.327 与 2.1.335 均复现）。** 引擎在 stderr 里说得很清楚：
+
+```
+cc-context: its prompt.section hook was skipped.
+"cc-plugin-sec-default" runs first and sent the event on past it.
+```
+
+内置 guard 把 `prompt.section` 当作系统提示词的写入口，用户安装的 mod 一律跳过；一个只 observers 不回写的钩子也一样被跳过。因此：
+
+- 组成的主路径是 `$.session.usage({ breakdown: "full" })`，与这个事件无关；
+- 只有在宿主**不**上报 breakdown 的旧构建里才走估算兜底，此时"系统提示词"一项缺失，相关 token 落在"未归因"；
+- 钩子仍保留在代码里（组织管理的 mod、或没有该 guard 的构建可能拿到），但**不要**把它当作可用能力写进文档。0.7.5 之前这里写着"保留"，读起来像能用，已改正。
 
 ### 3. 状态条能不能画
 

@@ -2,6 +2,10 @@
 
 版本号与 `.claude-plugin/plugin.json`、`.claude-plugin/marketplace.json`、`package.json` 三处保持一致。
 
+## Unreleased
+
+- 文档：核实 `prompt.section` 在标准安装上被内置 guard 跳过（2.1.327 与 2.1.335 均复现，引擎在 stderr 报告 skipped）。`spike-checklist.md` 与 `data-model.md` 不再把它写成可用能力，代码里补了成因注释；组成的主路径本来就是 `$.session.usage({ breakdown: "full" })`，行为无变化。
+
 ## 0.7.5 — 2026-12-03
 
 - 测试：`npm run test:live` 增加第二份真机检查 `test/live/agent.mjs`——真 spawn 一个子代理，断言 `tool.call` 不带 `subagent_type`、`agent.spawn` 上报解析后的 `subagentType` 且与调用共享 `tool_use_id`、`$.agent.list()` 条目带 `name`/`type`/`label`。这正是 0.7.4 修掉的“所有子代理都显示 general-purpose”的数据来源，以后上游改字段会先在这里失败。

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A live smoke test: drive the REAL claude binary against a local
 // Anthropic-compatible endpoint, so the mod is exercised by the real engine
-// (real hooks module loader, real prompt.section events, real usage reading)
+// (real hooks module loader, real usage reading)
 // without credentials and without spending tokens.
 //
 //   node test/live/run.mjs

@@ -246,6 +246,12 @@ export function register(on) {
     return result;
   });
 
+  // Usually never runs: the built-in guard (cc-plugin-sec-default) treats
+  // prompt.section as a system-prompt write and skips a user-installed mod's
+  // hook -- verified on 2.1.327 and 2.1.335, where the engine logs "its
+  // prompt.section hook was skipped" on stderr. Kept because an org-managed mod,
+  // or a build without that guard, can still reach it; when no section arrives
+  // the estimate simply leaves those tokens in "未归因".
   on("prompt.section", async ($, e, next) => {
     noteSection(e);
     return next(e);

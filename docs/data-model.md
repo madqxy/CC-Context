@@ -210,7 +210,7 @@ tokens ≈ asciiChars / 4 + wideChars * 0.75
 | 窗口内各分类 | `breakdown.categories` 里除 `Free space` / `Autocompact buffer` 之外的项，名字与 token 原样照抄 |
 | 空余 | 上面两类单独一行，不参与"窗口里装了什么" |
 | 百分比 | `tokens / maxTokens`（窗口为分母，和内置 `/context` 一致） |
-| 系统提示词 / 用户消息 / 助手回复 / 工具结果 | 仅在没有 breakdown 时：`prompt.section` + `$.session.messages()` 的字符估算 |
+| 系统提示词 / 用户消息 / 助手回复 / 工具结果 | 仅在没有 breakdown 时：`prompt.section` + `$.session.messages()` 的字符估算。注意 `prompt.section` 在标准安装上会被内置 guard 跳过（见 `spike-checklist.md`），此时"系统提示词"并进"未归因" |
 | 未归因 | 估算路径下 `窗口总量 − 估算之和`，下限 0 |
 
 `未归因` 不是错误项，它是"字符估算解释不了的部分"，通常是工具定义的 JSON Schema 和框架注入。**不要**把它按比例摊进其他分组：那样每个数字都变成假的。
