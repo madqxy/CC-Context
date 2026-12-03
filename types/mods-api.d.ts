@@ -36,6 +36,12 @@ declare module "claude-code" {
     [key: string]: unknown;
   }
 
+  export interface AgentLimits {
+    concurrent?: number;
+    depth?: number;
+    isBackgroundEnabled?: boolean;
+  }
+
   export interface SessionMessage {
     role?: string;
     text?: string;
@@ -61,6 +67,7 @@ declare module "claude-code" {
     };
     agent: {
       list(): Promise<AgentListEntry[]>;
+      limits(): Promise<AgentLimits>;
     };
     fs: {
       read(path: string): Promise<string>;

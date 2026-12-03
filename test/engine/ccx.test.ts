@@ -158,6 +158,7 @@ function worldOf(
   }))
   on('session.messages', () => ({ value: MESSAGES }))
   on('agent.list', () => ({ value: world.agents }))
+  on('agent.limits', () => ({ value: { concurrent: 20, depth: 3, isBackgroundEnabled: true } }))
   // The engine has no default implementation for the spawn event; a test fires
   // it explicitly, and the mod's hook runs before this one. The event's result is
   // the model the agent will use (or a refusal), not a free-form value.
@@ -586,6 +587,24 @@ describe('subagents', () => {
     const text = textOf(await $.ui.render(pane(90)))
     expect(text, 'the task is what tells this row apart').toContain('sweep the docs')
     expect(text, 'the engine default is not an identity').not.toContain('general-purpose')
+  })
+
+  test('a background child is counted, and the pane shows the host limits', async ($, on) => {
+    const world = await start($, on)
+    await step($, 0)
+    void $.tool.call({ tool: 'Agent', tool_use_id: 'toolu_bg', description: 'bg one' })
+    await world.launched()
+    // Background is the default for the Agent tool: the engine says so on spawn.
+    await $.agent.spawn({ tool_use_id: 'toolu_bg', subagentType: 'Explore', background: true, fork: false })
+    await $.tool.call({ tool: 'Read', file_path: '/work/a.ts', agentId: 'agent-bg' })
+
+    await $.command.run(command('panel'))
+    await $.ui.render(pane(90))
+    await $.ui.press({ plugin: PLUGIN, key: 'tab:agents' })
+    const text = textOf(await $.ui.render(pane(90)))
+    expect(text, 'a background child is called out').toContain('运行 1（后台 1）')
+    expect(text, 'the host limits are shown').toContain('并发 20')
+    expect(text, 'the depth limit is shown').toContain('深度 3')
   })
 
   test('agent.spawn supplies the type the tool call left out', async ($, on) => {

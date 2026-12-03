@@ -80,7 +80,7 @@ const TABS = [
  * One model request of the main loop. total = input + cacheRead + cacheCreate: that
  * request's window, not a running sum.
  *
- * @typedef {{ at: number, tool: string, toolUseId: string, name: string, type: string, description: string, agentId: string, parentAgentId: string, doneAt: number, isError: boolean, isAsync?: boolean, spawn?: { type: string, isFork: boolean, isBackground: boolean, model: string } | null, report?: { tokens: number, calls: number, ms: number } }} Launch
+ * @typedef {{ at: number, tool: string, toolUseId: string, name: string, type: string, description: string, agentId: string, parentAgentId: string, doneAt: number, isError: boolean, isAsync?: boolean, spawn?: { type: string, isFork: boolean, isBackground: boolean, model: string, permissionMode: string } | null, report?: { tokens: number, calls: number, ms: number } }} Launch
  * An Agent/Task/Workflow call, from the loop that made it.
  *
  * @typedef {{ id: string, firstAt: number, lastAt: number, doneAt: number, calls: number, errors: number, steps: number, input: number, output: number, cacheRead: number, cacheCreate: number, tokens: number, lastTool: string, lastSubject: string, lastModel: string, isDone: boolean, launch: Launch | null }} AgentRow
@@ -106,6 +106,7 @@ const TABS = [
  *   steps: Step[], stepCount: number, agentSteps: number,
  *   agents: Record<string, AgentRow>, agentOrder: string[],
  *   agentInfo: Record<string, { info: any, seenAt: number }>, agentListState: "unknown" | "ok" | "unavailable",
+ *   agentLimits: { concurrent?: number, depth?: number, isBackgroundEnabled?: boolean } | null,
  *   launches: Launch[], openLaunches: Launch[],
  *   tools: Record<string, ToolTally>, files: Record<string, number>, sections: Record<string, number>,
  *   compactions: Compaction[], pendingCompaction: { at: number, before: number } | null,
@@ -128,6 +129,7 @@ const state = {
   agentOrder: [], // ids, first seen first
   agentInfo: Object.create(null), // id -> { info, seenAt } from $.agent.list()
   agentListState: "unknown", // unknown | ok | unavailable
+  agentLimits: null, // { concurrent, depth, isBackgroundEnabled } from $.agent.limits()
   launches: [], // the parent's Agent/Task calls, oldest first
   openLaunches: [], // launches whose tool call has not returned yet
   tools: Object.create(null), // name -> { n, ms, errors }
@@ -170,6 +172,7 @@ function hostOf($) {
     usage: (args) => (args === undefined ? $.session.usage() : $.session.usage(args)),
     messages: () => $.session.messages(),
     agents: () => $.agent.list(),
+    limits: () => $.agent.limits(),
     fsRead: (path) => $.fs.read(path),
     fsWrite: (path, text) => $.fs.write(path, text),
     open: (pane) => $.ui.open(pane),
@@ -364,6 +367,10 @@ export function register(on) {
         return { text: "CC-Context: 本会话还没有子代理（主会话里的 Agent/Task 调用会出现在这里）" };
       }
       const lines = ["CC-Context · 编队 " + agentSummary()];
+      const limits = agentLimitsText();
+      if (limits) {
+        lines[0] += " · " + limits;
+      }
       for (const entry of entries.slice(-20)) {
         lines.push(agentLine(entry, 88));
         if (state.pane.expanded[agentKey(entry)] === true) {
@@ -398,6 +405,7 @@ function resetState() {
   state.agentOrder = [];
   state.agentInfo = Object.create(null);
   state.agentListState = "unknown";
+  state.agentLimits = null;
   state.launches = [];
   state.openLaunches = [];
   state.tools = Object.create(null);
@@ -479,6 +487,18 @@ async function refresh(host, wantBreakdown, redrawAfter) {
 async function refreshAgents(host) {
   if (!host || typeof host.agents !== "function") {
     return;
+  }
+  // The limits are static per build; one reading a session is enough, and an
+  // older build without them simply leaves the fields out.
+  if (!state.agentLimits && typeof host.limits === "function") {
+    try {
+      const limits = await host.limits();
+      if (limits && typeof limits === "object") {
+        state.agentLimits = limits;
+      }
+    } catch (error) {
+      // No limits on this build.
+    }
   }
   /** @type {any} */
   let list = null;
@@ -967,6 +987,7 @@ function noteAgentSpawn(e) {
     isFork: e.fork === true,
     isBackground: e.background === true,
     model: typeof e.model === "string" ? e.model : "",
+    permissionMode: typeof e.permissionMode === "string" ? e.permissionMode : "",
   };
   if (!launch.name && typeof e.name === "string" && e.name.trim()) {
     launch.name = e.name.trim();
@@ -1131,9 +1152,13 @@ function nestRows(rows) {
 }
 
 function agentCounts() {
-  const counts = { running: 0, done: 0, failed: 0, idle: 0 };
+  const counts = { running: 0, done: 0, failed: 0, idle: 0, background: 0 };
   for (const entry of agentRows()) {
     counts[entry.status] += 1;
+    const spawn = entry.launch && entry.launch.spawn;
+    if (entry.status === "running" && spawn && spawn.isBackground) {
+      counts.background += 1;
+    }
   }
   return counts;
 }
@@ -1289,7 +1314,8 @@ function agentSummary() {
   const counts = agentCounts();
   const parts = [];
   if (counts.running > 0) {
-    parts.push("运行 " + counts.running);
+    // Agents run in the background by default; say how many are in flight that way.
+    parts.push("运行 " + counts.running + (counts.background > 0 ? "（后台 " + counts.background + "）" : ""));
   }
   if (counts.idle > 0) {
     parts.push("静默 " + counts.idle);
@@ -1304,6 +1330,26 @@ function agentSummary() {
     return "本会话还没有子代理";
   }
   return parts.join(" · ") + " · 共 " + (counts.running + counts.idle + counts.done + counts.failed);
+}
+
+// agentLimitsText is what the host allows this session: how many agents can run
+// at once and how deep they may nest. Empty on builds without the API.
+function agentLimitsText() {
+  const limits = state.agentLimits;
+  if (!limits) {
+    return "";
+  }
+  const parts = [];
+  if (isNum(limits.concurrent)) {
+    parts.push("并发 " + limits.concurrent);
+  }
+  if (isNum(limits.depth)) {
+    parts.push("深度 " + limits.depth);
+  }
+  if (limits.isBackgroundEnabled === false) {
+    parts.push("后台已关");
+  }
+  return parts.length > 0 ? "上限 " + parts.join(" · ") : "";
 }
 
 function filePathOf(e) {
@@ -1588,7 +1634,7 @@ function agentTabRows(table, columns) {
   const all = agentRows();
   const entries = visibleAgentEntries(all);
   rows.push(text(table, "编队（本会话；▾ 折叠 · ⓘ 明细 · 按谁启动了谁排）", { dimColor: true }));
-  rows.push(text(table, agentSummary(), { dimColor: true }));
+  rows.push(text(table, agentSummary() + (agentLimitsText() ? " · " + agentLimitsText() : ""), { dimColor: true }));
   if (entries.length === 0) {
     rows.push(text(table, "  （还没有子代理；主会话里的 Agent/Task 调用会出现在这里）", { dimColor: true }));
     return rows;
@@ -1675,10 +1721,23 @@ function agentDetailLines(entry, columns) {
   const spawn = entry.launch && entry.launch.spawn;
   const type = spawn && spawn.type ? spawn.type : entry.launch && entry.launch.type;
   if (type) {
-    facts.push("类型 " + type + (spawn && spawn.isFork ? "（fork）" : ""));
+    const marks = [];
+    if (spawn && spawn.isFork) {
+      marks.push("fork");
+    }
+    if (spawn && spawn.isBackground) {
+      marks.push("后台");
+    }
+    facts.push("类型 " + type + (marks.length > 0 ? "（" + marks.join(" · ") + "）" : ""));
   }
   if (entry.launch && entry.launch.name) {
     facts.push("名称 " + entry.launch.name);
+  }
+  if (spawn && spawn.model) {
+    facts.push("模型 " + spawn.model);
+  }
+  if (spawn && spawn.permissionMode) {
+    facts.push("权限 " + spawn.permissionMode);
   }
   if (listed && listed.info.kind) {
     facts.push(String(listed.info.kind));
@@ -2195,7 +2254,7 @@ function renderDashboard() {
   const agents = agentRows();
   if (agents.length > 0) {
     lines.push("");
-    lines.push("编队     " + agentSummary());
+    lines.push("编队     " + agentSummary() + (agentLimitsText() ? " · " + agentLimitsText() : ""));
     for (const entry of agents.slice(-5)) {
       lines.push(agentLine(entry, 84));
     }

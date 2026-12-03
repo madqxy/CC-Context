@@ -137,7 +137,7 @@ CC-Context · 上下文透视
 主会话里每启动一个 Agent/Task，侧栏的 **编队** 标签页就多一行——**按"谁启动了谁"排成树**，每个节点带它自己的**任务目的**和状态（也可以 `/ccx agents` 直接看）：
 
 ```text
-CC-Context · 编队 运行 4 · 共 4
+CC-Context · 编队 运行 4（后台 3）· 共 4 · 上限 并发 20 · 深度 3
   ▾ ● Plan             plan                                      0步 2调 0 29ms ⓘ
   ├─ ▾ ● Explore          dig one                                0步 1调 0 27ms ⓘ
   │  └─   ● Explore          sweep                                 0步 1调 0 26ms
@@ -151,6 +151,8 @@ CC-Context · 编队 运行 4 · 共 4
 ```
 
 （引擎测试里真实渲染的行；耗时是测试墙钟时间，真实会话是秒级。）
+
+- **后台与上限**：标题行的"（后台 N）"是宿主 `agent.spawn` 说 `background: true` 的那些运行中代理；"上限 并发 / 深度"来自 `$.agent.limits()`（2.1.326+，老版本不显示）。`ⓘ` 里另有后台 / fork 标记、模型与权限模式。
 
 - **树线**：`├─` / `│` / `└─`，层级不限；超过 4 层把最左边的干缩成 `…`，保证当前分支仍在屏幕内。
 - **折叠子树**：有子节点的行前面是 `▾`，点一下变 `▸` 并藏起整棵子树，行尾标 `(+3)` 说明藏了多少行；再点展开。
@@ -178,7 +180,7 @@ CC-Context · 编队 运行 4 · 共 4
 | `agents` | 编队树：运行 / 静默 / 完成 / 失败，各自的调用数、步数、token 与任务目的 |
 | `close` | 关闭侧栏 |
 | `tab <组成\|趋势\|编队\|浏览>` | 切换侧栏标签页（也认 `tab 子代理`；不打开侧栏） |
-| `on` / `off` | 开关提示框上方的状态条（**默认关闭**；底部状态栏那套数据由 `scripts/statusline-command.sh` 负责，与之无关） |
+| `on` / `off` | 开关提示框上方的状态条（**默认关闭**；底部状态栏那套数据由 `scripts/statusline-command.{sh,mjs}` 负责，与之无关） |
 | `reset` | 清空本会话统计 |
 | `json` | 导出探针：窗口、分解、逐请求、压缩前后、额度、成本、消息结构样例 |
 
@@ -189,15 +191,29 @@ CC-Context · 编队 运行 4 · 共 4
 
 状态条（`/ccx on` 才画的那行）在输入框上方。它的数字在**底部状态栏**也能拿到，而且不必改 mod——Claude Code 给 `statusLine` 命令的 stdin 里本来就有这些数（和内置 `/context` 同源）：`context_window.used_percentage` / `total_input_tokens` / `context_window_size` / `prompt_cache.hit_ratio`。
 
-`scripts/statusline-command.sh` 是一个现成模板，输出形如 `目录 (分支) · 模型 · 42% 84.2k/200k · cache 91%`，占用率按 50/75/90 变色（与状态条同一套颜色）。装上：
+`scripts/` 下有两个等价的模板，输出都是 `目录 (分支) · 模型 · 42% 84.2k/200k · cache 91%`，占用率按 50/75/90 变色（与状态条同一套颜色）：
+
+| 模板 | 依赖 | 适合 |
+|---|---|---|
+| `statusline-command.mjs` | 只要 `node` | **推荐**；Windows 上不用装 jq，装了 npm 版 Claude Code 的机器都有 node |
+| `statusline-command.sh` | `bash` + `jq` + `awk` | macOS/Linux；原生（非 npm）安装、机器上没有 node 时 |
+
+Node 版：
+
+```bash
+cp scripts/statusline-command.mjs ~/.claude/statusline-command.mjs
+# settings.json（用户级）：
+# "statusLine": { "type": "command", "command": "node \"$HOME/.claude/statusline-command.mjs\"" }
+```
+
+bash 版：
 
 ```bash
 cp scripts/statusline-command.sh ~/.claude/statusline-command.sh
-# settings.json（用户级）：
 # "statusLine": { "type": "command", "command": "bash \"$HOME/.claude/statusline-command.sh\"" }
 ```
 
-只依赖 `jq` 与 `awk`；没发过请求时自动只显示前两段（`目录 · 模型`）。
+两者都在没发过请求时自动只显示前两段（`目录 · 模型`）；输入不是 JSON 或为空时什么都不打印，不会在状态栏留下噪声。
 
 **两条边界**：
 
@@ -273,7 +289,8 @@ CC-Context/
 │  ├─ chart.mjs                 堆叠条、方块柱（趋势）、色阶（mod、单测共用）
 │  └─ svg.mjs                   报表几何：坐标、柱、堆叠、迷你曲线（CLI、单测共用）
 ├─ scripts/
-│  ├─ statusline-command.sh      可选的底部状态栏模板（读宿主的 statusLine stdin）
+│  ├─ statusline-command.sh      可选的底部状态栏模板（bash + jq）
+│  ├─ statusline-command.mjs     可选的底部状态栏模板（Node，无 jq）
 │  ├─ privacy-check.sh           发布前扫描：机器路径 / 邮箱 / 凭据 / 号码
 │  └─ typecheck.mjs              tsc 包装：没有引擎类型时用桩声明照常自检
 ├─ assets/icon.png              插件图标
@@ -302,9 +319,9 @@ CC-Context/
 
 ## 验证状态
 
-- **逻辑层：已跑通**。`npm test` 53 个测试全绿：估算器、图表几何、CLI 端到端（对 fixtures 里一份 Windows 路径的手写转录，含报表结构断言：内联 SVG、逐会话曲线、无外链、无 NaN），以及 `test/mod.test.mjs` —— 假宿主走完注册、`turn.step`、工具调用、`/ccx off/on`、PreCompact 前后快照与仪表板。
+- **逻辑层：已跑通**。`npm test` 56 个测试全绿：估算器、图表几何、CLI 端到端（对 fixtures 里一份 Windows 路径的手写转录，含报表结构断言：内联 SVG、逐会话曲线、无外链、无 NaN）、两个状态栏模板（含静默降级），以及 `test/mod.test.mjs` —— 假宿主走完注册、`turn.step`、工具调用、`/ccx off/on`、PreCompact 前后快照与仪表板。
 - **真机层：已跑通**。`npm run test:live` 直接跑**真实的 `claude` 二进制**：临时配置目录隔离用户设置 + 本地 Anthropic 兼容端点，不需要账号也不花钱。两份检查：`run.mjs` 19 项（hooks 模块被真引擎加载、`/ccx json` 拿到真宿主读数、`/ccx panel` 在无 surface 时给出宿主的原因、一次真实工具调用走到 `tool.call` 钩子、转录里落下真实的 usage），`agent.mjs` 16 项（真 spawn 一个子代理，断言 `tool.call` 只有 `tool_use_id`/`name` 而没有 `subagent_type`、`agent.spawn` 上报解析后的 `subagentType` 并与调用共享同一个 `tool_use_id`、`$.agent.list()` 的条目带 `name`/`type`/`label`）。后者守的正是 0.7.4 修掉的那个 bug 的数据来源。
-- **引擎层：已跑通**。`npm run test:engine`（即 `claude plugin test .`）在 Claude Code **2.1.322** 与 **2.1.327**（Windows 11）上 34 个测试全绿：
+- **引擎层：已跑通**。`npm run test:engine`（即 `claude plugin test .`）在 Claude Code **2.1.322**、**2.1.327**（Windows 11）与 **2.1.335** 上 35 个测试全绿：
   - 状态条在 30/44/60/96/160 列下的降级与 **`$.ui.mount` 通过**（mount 会把元素树交给终端的元素表校验，任何它拒绝的属性都会失败——这正是 P1 没能做的检查）；
   - 侧栏在 24/40/60/100 列的 body 宽度下都能挂载；
   - 按钮真的能按：`/ccx panel` 打开、`tab:trend` / `tab:browser` 切换、`section:memory` 展开收起、`scroll-down` 翻页、`close` 关闭；

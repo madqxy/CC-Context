@@ -2,6 +2,12 @@
 
 版本号与 `.claude-plugin/plugin.json`、`.claude-plugin/marketplace.json`、`package.json` 三处保持一致。
 
+## 0.7.6 — 2026-12-03
+
+- 编队：标题行显示宿主的上限（`$.agent.limits()` 的并发 / 深度 / 后台开关，2.1.326+），并统计**后台**运行中的代理数（`运行 4（后台 3）`）；`ⓘ` 明细增加后台 / fork 标记、模型与权限模式——这些字段一直由 `agent.spawn` 送来，之前只存不用。
+- 状态栏：新增 `scripts/statusline-command.mjs`（Node，零依赖），Windows 上不再需要 jq；bash 版保留，README 说明两者取舍。
+- 测试：状态栏新增 3 条（含空输入与畸形 JSON 的静默），共 56；引擎侧新增「后台子代理计数 + 宿主上限」一条，共 35。
+
 ## Unreleased
 
 - 文档：核实 `prompt.section` 在标准安装上被内置 guard 跳过（2.1.327 与 2.1.335 均复现，引擎在 stderr 报告 skipped）。`spike-checklist.md` 与 `data-model.md` 不再把它写成可用能力，代码里补了成因注释；组成的主路径本来就是 `$.session.usage({ breakdown: "full" })`，行为无变化。
