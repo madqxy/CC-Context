@@ -26,15 +26,11 @@ const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const VERBOSE = process.argv.includes("--verbose");
 const ENGINE_CONFIG = path.join(ROOT, ".claude-plugin", "types", "tsconfig.json");
 const FALLBACK_CONFIG = path.join(ROOT, ".tsconfig.fallback.json");
-const FALLBACK_STUB = path.join(ROOT, ".typecheck-stub.d.ts");
-
-const STUB = `// Written by scripts/typecheck.mjs when the engine has not generated its own
-// types yet. Only used by .tsconfig.fallback.json, and removed afterwards.
-declare module "claude-code" {
-  export type EngineInterface = any;
-  export type On = any;
-}
-`;
+// The committed stand-in for the engine's declarations: real member names, so a
+// typo in "$.session.usages" fails here instead of at session start.
+const FALLBACK_TYPES = "types/mods-api.d.ts";
+// Left behind by older runs of this script; removed below if it is still there.
+const LEGACY_STUB = path.join(ROOT, ".typecheck-stub.d.ts");
 
 const FALLBACK = {
   compilerOptions: {
@@ -50,7 +46,7 @@ const FALLBACK = {
     noImplicitAny: false,
     noUncheckedIndexedAccess: false,
   },
-  include: ["hooks/**/*.mjs", "src/**/*.mjs", ".typecheck-stub.d.ts"],
+  include: ["hooks/**/*.mjs", "src/**/*.mjs", FALLBACK_TYPES],
 };
 
 function resolveTsc() {
@@ -90,14 +86,13 @@ try {
   } else {
     if (VERBOSE) {
       console.log("typecheck: .claude-plugin/types/ is missing (the engine writes it on first load)");
-      console.log("typecheck: using a local fallback with a stub for \"claude-code\"; run `claude plugin test .` for the real one");
+      console.log("typecheck: checking against types/mods-api.d.ts instead; run `claude plugin test .` for the engine's own");
     }
     fs.writeFileSync(FALLBACK_CONFIG, JSON.stringify(FALLBACK, null, 2) + "\n", "utf8");
-    fs.writeFileSync(FALLBACK_STUB, STUB, "utf8");
     status = run(tsc, FALLBACK_CONFIG).status ?? 1;
   }
 } finally {
-  for (const file of [FALLBACK_CONFIG, FALLBACK_STUB]) {
+  for (const file of [FALLBACK_CONFIG, LEGACY_STUB]) {
     try {
       fs.unlinkSync(file);
     } catch (error) {

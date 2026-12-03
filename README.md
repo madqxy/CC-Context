@@ -288,6 +288,8 @@ CC-Context/
 │  ├─ mod.test.mjs              假宿主：hook 链路、PreCompact、快照、仪表板
 │  └─ engine/ccx.test.ts        真引擎：画条、开侧栏、按键、命令（claude plugin test）
 ├─ test/live/run.mjs            真机检查：跑真实 claude 二进制（本地端点）
+├─ test/live/agent.mjs          真机契约检查：真子代理的 tool.call / agent.spawn / $.agent.list() 字段
+├─ types/mods-api.d.ts          mods API 的本地声明（引擎类型缺失时 typecheck 用它，能抓到成员名写错）
 ├─ tsconfig.json                类型检查配置（extends 引擎生成的 types/tsconfig.json）
 ├─ package.json                 npm test / test:engine / test:live / typecheck
 ├─ LICENSE                      Apache-2.0
@@ -301,7 +303,7 @@ CC-Context/
 ## 验证状态
 
 - **逻辑层：已跑通**。`npm test` 53 个测试全绿：估算器、图表几何、CLI 端到端（对 fixtures 里一份 Windows 路径的手写转录，含报表结构断言：内联 SVG、逐会话曲线、无外链、无 NaN），以及 `test/mod.test.mjs` —— 假宿主走完注册、`turn.step`、工具调用、`/ccx off/on`、PreCompact 前后快照与仪表板。
-- **真机层：已跑通**。`npm run test:live` 直接跑**真实的 `claude` 二进制**：临时配置目录隔离用户设置 + 本地 Anthropic 兼容端点，不需要账号也不花钱。19 项检查全过：hooks 模块被真引擎加载、`/ccx json` 拿到真宿主读数、`/ccx panel` 在无 surface 时给出宿主的原因、一次真实工具调用走到 `tool.call` 钩子、转录里落下真实的 usage。
+- **真机层：已跑通**。`npm run test:live` 直接跑**真实的 `claude` 二进制**：临时配置目录隔离用户设置 + 本地 Anthropic 兼容端点，不需要账号也不花钱。两份检查：`run.mjs` 19 项（hooks 模块被真引擎加载、`/ccx json` 拿到真宿主读数、`/ccx panel` 在无 surface 时给出宿主的原因、一次真实工具调用走到 `tool.call` 钩子、转录里落下真实的 usage），`agent.mjs` 16 项（真 spawn 一个子代理，断言 `tool.call` 只有 `tool_use_id`/`name` 而没有 `subagent_type`、`agent.spawn` 上报解析后的 `subagentType` 并与调用共享同一个 `tool_use_id`、`$.agent.list()` 的条目带 `name`/`type`/`label`）。后者守的正是 0.7.4 修掉的那个 bug 的数据来源。
 - **引擎层：已跑通**。`npm run test:engine`（即 `claude plugin test .`）在 Claude Code **2.1.322** 与 **2.1.327**（Windows 11）上 34 个测试全绿：
   - 状态条在 30/44/60/96/160 列下的降级与 **`$.ui.mount` 通过**（mount 会把元素树交给终端的元素表校验，任何它拒绝的属性都会失败——这正是 P1 没能做的检查）；
   - 侧栏在 24/40/60/100 列的 body 宽度下都能挂载；
@@ -309,7 +311,7 @@ CC-Context/
   - 子代理：启动配对、调用与步数、`turn.complete` 收尾、父调用报错标 `✗`、子代理的窗口不动主会话读数；
   - 真机上报的三种形状：分类的 `kind`、`skills` 的两种命名、`memoryFiles` 等字段"列表或计数"两种形态；
   - 命令返回值、`/ccx json` 的字段、压缩前后快照、额度与成本都按宿主给的数断言。
-- **类型层：已跑通**。`npm run typecheck` 走 `scripts/typecheck.mjs`：引擎生成过 `.claude-plugin/types/tsconfig.json` 时直接 `tsc -p .`；干净 clone 上该文件还不存在，脚本会写一份等价的本地配置加 `claude-code` 的桩声明再检查（`$`/`on` 变成 `any`，本仓库自己的代码照常查），跑完即删。编译器来自 devDependencies 里的 `typescript`（`npm install` 即可；也可以设 `TSC` 指定别的）。走了哪条路径默认不打印，`node scripts/typecheck.mjs --verbose` 可以看到。`npm run verify` = privacy + typecheck + npm test + 引擎测试。
+- **类型层：已跑通**。`npm run typecheck` 走 `scripts/typecheck.mjs`：引擎生成过 `.claude-plugin/types/tsconfig.json` 时直接 `tsc -p .`；干净 clone 上该文件还不存在，脚本改用仓库里的 `types/mods-api.d.ts`（按文档与真机观测写的 mods API 声明）检查 `hooks/` 与 `src/`，跑完删掉临时配置。这样 `$`、`on` 不再是 `any`——把 `$.session.usage` 写成 `usages` 会直接报 TS2551，而不是等会话启动才失败。编译器来自 devDependencies 里的 `typescript`（`npm install` 即可；也可以设 `TSC` 指定别的）。走了哪条路径默认不打印，`node scripts/typecheck.mjs --verbose` 可以看到。`npm run verify` = privacy + typecheck + npm test + 引擎测试。
 - **隐私：已扫过**。`npm run privacy` 扫绝对家目录、Windows 用户目录、邮箱、私钥、云凭据、电话/身份证、IPv4（回环除外）；干净时才退出 0。`npm run verify` 把它排在第一位。
 - **CI：已接上**。`.github/workflows/ci.yml` 在每次 push / PR 上跑 privacy + typecheck + 53 个单元测试；另一个 job 安装 Claude Code 后跑 34 个引擎测试（引擎测试不需要登录，用空配置目录验证过）。
 - **还差人眼**：颜色与间距在真实终端里的观感、宽屏下侧栏停靠的舒适度。mount 只证明"终端接受这棵树"，不证明"好看"。

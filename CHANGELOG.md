@@ -2,6 +2,12 @@
 
 版本号与 `.claude-plugin/plugin.json`、`.claude-plugin/marketplace.json`、`package.json` 三处保持一致。
 
+## 0.7.5 — 2026-12-03
+
+- 测试：`npm run test:live` 增加第二份真机检查 `test/live/agent.mjs`——真 spawn 一个子代理，断言 `tool.call` 不带 `subagent_type`、`agent.spawn` 上报解析后的 `subagentType` 且与调用共享 `tool_use_id`、`$.agent.list()` 条目带 `name`/`type`/`label`。这正是 0.7.4 修掉的“所有子代理都显示 general-purpose”的数据来源，以后上游改字段会先在这里失败。
+- 类型：新增 `types/mods-api.d.ts`。引擎没有生成 `.claude-plugin/types/` 时，typecheck 不再把 `$` 当 `any`——成员名写错（如 `$.session.usages`）直接报 TS2551，而不是等会话启动才暴露。
+- 文档：README 的结构与验证状态同步；`test:live` 现在跑两份检查（19 + 16 项）。
+
 ## 0.7.4 — 2026-11-19
 
 - 修复：编队里的每一行都显示 `general-purpose`。成因是 Agent 调用常常不带 `subagent_type`（引擎默认填 `general-purpose`），而名称列只认类型。现在名称按 `name` → 真正选定的类型 → 任务描述的顺序取值，默认类型不再当作身份；`agent.spawn` 上报的 `subagentType` 按 `tool_use_id` 精确并回启动记录，`ⓘ` 里新增类型、名称与宿主 `kind`。
